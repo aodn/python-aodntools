@@ -66,7 +66,52 @@ class TestVelocityHourlyTimeseries(BaseTestCase):
 
         self.check_nan_values(dataset)
 
-        self.compare_variables(dataset)
+        self.assert_observations_are_ordered(dataset)
+        self.compare_variables_in_observation_order(dataset)
+
+    def assert_observations_are_ordered(self, dataset):
+        instrument_indexes = dataset['instrument_index'][:]
+        times = dataset['TIME'][:]
+        cell_indexes = dataset['CELL_INDEX'][:]
+
+        for instrument_index in np.unique(instrument_indexes):
+            instrument_rows = instrument_indexes == instrument_index
+            instrument_times = times[instrument_rows]
+            instrument_cells = cell_indexes[instrument_rows]
+            expected_order = np.lexsort((instrument_cells, instrument_times))
+            np.testing.assert_array_equal(expected_order, np.arange(len(instrument_times)))
+
+    def compare_variables_in_observation_order(self, dataset, skip_vars=('source_file', 'instrument_id')):
+        """Compare against the fixture after canonicalizing its observation order."""
+        with Dataset(self.EXPECTED_OUTPUT_FILE) as expected:
+            actual_instrument_indexes = dataset['instrument_index'][:]
+            actual_times = dataset['TIME'][:]
+            actual_cells = dataset['CELL_INDEX'][:]
+            expected_instrument_indexes = expected['instrument_index'][:]
+            expected_times = expected['TIME'][:]
+            expected_cells = expected['CELL_INDEX'][:]
+
+            actual_order = np.lexsort((np.arange(len(actual_times)), actual_cells,
+                                       actual_times, actual_instrument_indexes))
+            expected_order = np.lexsort((np.arange(len(expected_times)), expected_cells,
+                                         expected_times, expected_instrument_indexes))
+
+            differences = []
+            for var in set(expected.variables.keys()) - set(skip_vars):
+                if dataset[var].dimensions != expected[var].dimensions:
+                    differences.append((var, 'dimensions differ'))
+                    continue
+
+                actual_values = dataset[var][:].data
+                expected_values = expected[var][:].data
+                if dataset[var].dimensions == ('OBSERVATION',):
+                    actual_values = actual_values[actual_order]
+                    expected_values = expected_values[expected_order]
+
+                if not np.isclose(actual_values, expected_values).all():
+                    differences.append((var, 'variable values differ'))
+
+            self.assertEqual([], differences)
 
     def test_all_rejected(self):
         self.assertRaises(NoInputFilesError, velocity_hourly_aggregated, [BAD_FILE], 'NRSROT',

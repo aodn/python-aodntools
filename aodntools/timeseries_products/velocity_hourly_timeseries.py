@@ -80,6 +80,36 @@ def append_resampled_values(nc_cell, ds, slice_start, binning_functions):
     return slice_end
 
 
+def sort_observation_slice_by_time(ds, slice_start, slice_end):
+    """Sort one chunk's observation variables by time, then by cell index.
+
+    Hourly data are generated one cell at a time. Sorting each time chunk here
+    keeps the output order consistent with the aggregated velocity product
+    without loading the complete output file into memory.
+    """
+    n_observations = slice_end - slice_start
+    if n_observations < 2:
+        return
+
+    times = ds['TIME'][slice_start:slice_end]
+    cell_indexes = ds['CELL_INDEX'][slice_start:slice_end]
+    original_order = np.arange(n_observations)
+    order = np.lexsort((original_order, cell_indexes, times))
+    if np.array_equal(order, original_order):
+        return
+
+    observation_variables = [
+        variable for variable in ds.variables.values()
+        if variable.dimensions == ('OBSERVATION',)
+    ]
+    values_by_name = {
+        variable.name: variable[slice_start:slice_end]
+        for variable in observation_variables
+    }
+    for variable in observation_variables:
+        variable[slice_start:slice_end] = values_by_name[variable.name][order]
+
+
 
 ## MAIN FUNCTION
 def velocity_hourly_aggregated(files_to_agg, site_code, input_dir='', output_dir='./',
@@ -203,6 +233,7 @@ def velocity_hourly_aggregated(files_to_agg, site_code, input_dir='', output_dir
             chunk_index = 0
             while chunk_start < chunk_partial and chunk_start <= chunk_end:
                 nc_chunk = nc.where((nc.TIME >= chunk_start) & (nc.TIME < chunk_partial), drop=True)
+                chunk_output_start = slice_start
                 if is_2D:
                     ## process all cells, one by one
                     heights = nc_chunk.HEIGHT_ABOVE_SENSOR.values
@@ -220,6 +251,7 @@ def velocity_hourly_aggregated(files_to_agg, site_code, input_dir='', output_dir
                     CELL_INDEX[slice_start:slice_end] = np.full(slice_end - slice_start, 0, dtype=np.uint32)
 
                     slice_start = slice_end
+                sort_observation_slice_by_time(ds, chunk_output_start, slice_start)
                 chunk_start = chunk_partial
                 chunk_partial += chunk_increment
                 chunk_index += 1

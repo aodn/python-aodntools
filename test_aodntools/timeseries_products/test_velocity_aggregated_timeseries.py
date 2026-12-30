@@ -3,6 +3,7 @@
 import os
 import unittest
 
+import numpy as np
 from netCDF4 import Dataset, chartostring
 
 from aodntools import __version__
@@ -61,6 +62,16 @@ class TestVelocityAggregatedTimeseries(BaseTestCase):
         self.compare_global_attributes(dataset)
 
         self.check_nan_values(dataset)
+
+        instrument_indexes = dataset['instrument_index'][:]
+        times = dataset['TIME'][:]
+        cell_indexes = dataset['CELL_INDEX'][:]
+        for instrument_index in np.unique(instrument_indexes):
+            instrument_rows = instrument_indexes == instrument_index
+            instrument_times = times[instrument_rows]
+            instrument_cells = cell_indexes[instrument_rows]
+            expected_order = np.lexsort((instrument_cells, instrument_times))
+            np.testing.assert_array_equal(expected_order, np.arange(len(instrument_times)))
 
         self.compare_variables(dataset)
 
